@@ -62,6 +62,7 @@ namespace ellabi.ViewModels
         private Guid _activeExecutionId;
         private object _actionsLock = new object();
         private object _pauseLock = new object();
+        private object _resumeLock = new object();
         private bool _updateAvailable;
         //private DateTime _startTime;
         //private string _previousActiveWindowTitle;
@@ -873,12 +874,21 @@ namespace ellabi.ViewModels
             {
                 StaticCode.Logger?.Here().Debug(StaticCode.GetLastInputTime().ToString());
 
-                if (StaticCode.GetLastInputTime().TotalSeconds > SettingsVm.Settings.AutoResumeSeconds)
+                // System.Timers.Timer ticks can overlap; only one tick may resume, and only from Paused
+                if (!Monitor.TryEnter(_resumeLock)) return;
+
+                try
                 {
+                    if (!CurrentState.Equals(MouseState.Paused) || StaticCode.GetLastInputTime().TotalSeconds <= SettingsVm.Settings.AutoResumeSeconds) return;
                     Start();
                     //GetActiveWindow();
-                    ShowNotification($"Automatically resuming after {SettingsVm.Settings.AutoResumeSeconds} seconds of inactivity.");
                 }
+                finally
+                {
+                    Monitor.Exit(_resumeLock);
+                }
+
+                ShowNotification($"Automatically resuming after {SettingsVm.Settings.AutoResumeSeconds} seconds of inactivity.");
             }
             catch (Exception ex)
             {
